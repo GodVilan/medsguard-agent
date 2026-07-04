@@ -1,0 +1,21 @@
+# Secrets & Env
+.env
+.env.local
+*.env.local
+
+# Databases
+*.db
+
+# Python caches and Virtualenvs
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+venv/
+env/
+
+# OS/Editor cruft
+applog.txt
+.DS_Store
+.vscode/
+.idea/

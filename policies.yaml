@@ -1,0 +1,15 @@
+environments:
+  production:
+    blocked_tools:
+      - delete_all_records
+  localhost:
+    blocked_tools:
+      - delete_all_records
+roles:
+  patient:
+    allowed_tools:
+      - get_medication_schedule
+      - log_medication_intake
+  guest:
+    allowed_tools:
+      - get_medication_schedule

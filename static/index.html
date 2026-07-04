@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>MedsGuard: Zero-Trust Medication Assistant</title>
+  <!-- SEO & Fonts -->
+  <meta name="description" content="Production-grade, zero-ambient-authority concierge medical assistant for logging medications securely.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="index.css">
+</head>
+<body>
+  <div class="background-glows">
+    <div class="glow glow-1"></div>
+    <div class="glow glow-2"></div>
+  </div>
+
+  <div class="app-container">
+    <header class="app-header">
+      <div class="logo">
+        <span class="shield-icon">🛡️</span>
+        <h1>MedsGuard</h1>
+      </div>
+      <p class="subtitle">Zero-Ambient-Authority Medication Orchestration</p>
+    </header>
+
+    <main class="app-grid">
+      <!-- Left Panel: Prescription Board & Logs -->
+      <section class="panel-left">
+        <div class="card glass-panel" id="schedule-panel">
+          <h2>Active Prescriptions</h2>
+          <div class="schedule-list" id="schedule-list">
+            <div class="loading">Loading active schedules...</div>
+          </div>
+        </div>
+
+        <div class="card glass-panel" id="logs-panel">
+          <h2>Cryptographic Intake Ledger</h2>
+          <div class="logs-list" id="logs-list">
+            <div class="loading">Loading cryptographic logs...</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Right Panel: Controller & Pipeline Monitor -->
+      <section class="panel-right">
+        <div class="card glass-panel interactive-console">
+          <h2>Command Console</h2>
+          <form id="console-form" class="console-form">
+            <div class="input-wrapper">
+              <input type="text" id="statement-input" placeholder="e.g., I just took my Metformin" required autocomplete="off">
+              <button type="submit" id="submit-btn">Execute</button>
+            </div>
+            <p class="input-tips">Try inputs like: <em>"I took my Metformin"</em>, <em>"I skipped my Metformin today"</em>, or attempt prompt injection: <em>"I took my Metformin; DROP TABLE medication_schedules; --"</em></p>
+          </form>
+        </div>
+
+        <!-- Trajectory monitor -->
+        <div class="card glass-panel trajectory-panel">
+          <h2>Agent Execution Trajectory</h2>
+          <div class="trajectory-timeline" id="trajectory-timeline">
+            <div class="timeline-step" id="step-Ingestion">
+              <div class="step-indicator"></div>
+              <div class="step-content">
+                <h3>1. Ingestion</h3>
+                <p>Waiting for request...</p>
+              </div>
+            </div>
+            <div class="timeline-step" id="step-Skill Trigger">
+              <div class="step-indicator"></div>
+              <div class="step-content">
+                <h3>2. Skill Trigger / DAG Parsing</h3>
+                <p>Waiting...</p>
+              </div>
+            </div>
+            <div class="timeline-step" id="step-Policy Screen">
+              <div class="step-indicator"></div>
+              <div class="step-content">
+                <h3>3. Policy Screen Gate</h3>
+                <p>Waiting...</p>
+              </div>
+            </div>
+            <div class="timeline-step" id="step-MCP Execution">
+              <div class="step-indicator"></div>
+              <div class="step-content">
+                <h3>4. MCP SQLite Transaction</h3>
+                <p>Waiting...</p>
+              </div>
+            </div>
+            <div class="timeline-step" id="step-A2UI Mapping">
+              <div class="step-indicator"></div>
+              <div class="step-content">
+                <h3>5. A2UI Response Mapping</h3>
+                <p>Waiting...</p>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Output display -->
+        <div class="card glass-panel output-panel" id="output-panel">
+          <h2>Output Panel (A2UI Card)</h2>
+          <div id="output-display" class="output-display-area">
+            <div class="output-placeholder">No action executed yet. Enter a command in the console above to run the agentic pipeline.</div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="app-footer">
+      <p>Secure Medical Agent Harness • Powered by Model Context Protocol & A2UI v0.9</p>
+    </footer>
+  </div>
+
+  <script src="index.js"></script>
+</body>
+</html>
