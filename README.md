@@ -17,6 +17,8 @@ flowchart TD
         E --> F[Return Signed Confirm Token]
     end
     
+    F -.->|user confirms → new request| G
+    
     subgraph Request 2: Confirm
         G[Confirm Turn: Ingestion] --> H[Token Verification]
         H --> I[Policy Screen]
