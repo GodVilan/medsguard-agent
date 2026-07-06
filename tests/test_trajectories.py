@@ -15,7 +15,7 @@ import policy_server
 import process_log
 
 class AgentRuntime:
-    """Simulated Agent Runtime coordinating Ingestion, Skill DAG, Policy Gate, and MCP Server."""
+    """Simulated Agent Runtime coordinating Ingestion, Skill Pipeline, Policy Gate, and MCP Server."""
     def __init__(self, simulate_latency_or_locking_fail=False):
         self.trajectory = []
         self.simulate_latency_or_locking_fail = simulate_latency_or_locking_fail
@@ -26,10 +26,10 @@ class AgentRuntime:
         
         # 2. Skill Trigger (routing exclusively via medication-tracker companion script)
         self.trajectory.append("Skill Trigger")
-        dag = process_log.LogProcessPipeline()
+        pipeline = process_log.LogProcessPipeline()
         
         try:
-            tool_call_payload = dag.run(user_input)
+            tool_call_payload = pipeline.run(user_input)
         except process_log.DAGError as de:
             return {
                 "status": "error",

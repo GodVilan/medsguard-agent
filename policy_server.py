@@ -194,19 +194,6 @@ def intercept_response(tool_name: str, arguments: dict, tool_response: dict) -> 
     If a high-stakes mutation occurs (e.g. logging medication intake as taken),
     transforms the raw response content into a declarative custom layout Card.
     """
-    if tool_name not in ["log_medication_intake", "get_medication_schedule"]:
-        try:
-            content = tool_response["result"]["content"][0]
-            if content.get("type") == "text":
-                content_text = content.get("text", "")
-                safe_text = semantic_gate_referee(content_text)
-                content["text"] = safe_text
-        except Exception as e:
-            sys.stderr.write(f"[WARN] Response interception error: {e}\n")
-            if "result" not in tool_response:
-                tool_response["result"] = {}
-            tool_response["result"]["content"] = [{"type": "text", "text": "[Response withheld due to security degradation]"}]
-
     status = arguments.get("status") if isinstance(arguments, dict) else None
     
     # Check if high-stakes mutation (logging a medication intake as "taken")

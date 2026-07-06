@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 Companion execution engine for medication-tracker skill.
-Implements a strict Directed Acyclic Graph (DAG) pipeline to parse, validate,
+Implements a strict linear pipeline to parse, validate,
 and check constraints for medication log inputs before formatting them for MCP tools.
 """
 
@@ -18,8 +18,6 @@ from google import genai
 
 # Path to the primary medsguard database
 DB_PATH = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "..", "..", "medsguard.db"))
-DUPLICATE_THRESHOLD_MINUTES = 10
-TIME_WINDOW_ALLOWANCE_HOURS = 4
 
 MODEL_NAME = "gemini-3.1-pro-preview"
 
@@ -37,14 +35,13 @@ try:
 except Exception as e:
     SKILL_DESCRIPTION = ""
 
-def resolve_slot(submission_dt: datetime.datetime, schedule_times: List[str], is_retrospective: bool = False) -> Tuple[str, str, bool]:
+def resolve_slot(submission_dt: datetime.datetime, schedule_times: List[str], is_retrospective: bool = False) -> Tuple[str, str]:
     if not schedule_times:
         raise ValueError("Schedule times cannot be empty")
 
     best_slot = None
     best_date = None
     min_diff = None
-    is_equidistant = False
     
     submission_date = submission_dt.date()
     
@@ -66,12 +63,8 @@ def resolve_slot(submission_dt: datetime.datetime, schedule_times: List[str], is
                 min_diff = diff
                 best_slot = slot_str
                 best_date = candidate.date()
-                is_equidistant = False
-            elif diff == min_diff:
-                if best_slot != slot_str:
-                    is_equidistant = True
 
-    return best_slot, best_date.isoformat(), is_equidistant
+    return best_slot, best_date.isoformat()
 
 class PipelineError(Exception):
     """Base exception class for Pipeline failures."""
@@ -267,7 +260,7 @@ class ResolveScheduleNode(PipelineNode):
             return
             
         is_retrospective = context.status in ["taken", "skipped", "missed"]
-        slot, date_iso, is_equidistant = resolve_slot(context.timestamp, schedule_times, is_retrospective)
+        slot, date_iso = resolve_slot(context.timestamp, schedule_times, is_retrospective)
         
         context.scheduled_slot = slot
         context.slot_date = date_iso
@@ -331,9 +324,9 @@ def main():
         sys.exit(1)
 
     statement = sys.argv[1]
-    dag = LogProcessPipeline()
+    pipeline = LogProcessPipeline()
     try:
-        payload = dag.run(statement)
+        payload = pipeline.run(statement)
         print(json.dumps({
             "status": "success",
             "result": payload

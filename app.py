@@ -250,7 +250,7 @@ def log_medication(req: LogRequest, session: dict = Depends(verify_session)):
     trajectory.append({"step": "Ingestion", "status": "completed", "details": "Raw user statement ingested successfully."})
     
     if req.confirmation_token:
-        # HITL Confirmation Fast-Path: Bypass DAG Parser
+        # HITL Confirmation Fast-Path: Bypass Parser
         trajectory.append({"step": "Token Verification", "status": "running", "details": "Validating confirmation token."})
         try:
             try:
@@ -319,9 +319,9 @@ def log_medication(req: LogRequest, session: dict = Depends(verify_session)):
     else:
         # Step 2: Skill Trigger / Pipeline Parsing
         trajectory.append({"step": "Skill Trigger", "status": "running", "details": "Invoking medication-tracker skill pipeline companion."})
-        dag = process_log.LogProcessPipeline()
+        pipeline = process_log.LogProcessPipeline()
         try:
-            tool_call_payload = dag.run(req.statement)
+            tool_call_payload = pipeline.run(req.statement)
             
             if tool_call_payload.get("type") == "clarification":
                 # Screen the clarification question with the Semantic Gate Referee

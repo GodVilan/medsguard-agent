@@ -6,7 +6,7 @@ import os
 import datetime
 
 # Add scripts directory to path to import process_log
-scripts_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), ".agents", "skills", "medication_tracker", "scripts"))
+scripts_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".agents", "skills", "medication_tracker", "scripts"))
 sys.path.insert(0, scripts_dir)
 import process_log
 
