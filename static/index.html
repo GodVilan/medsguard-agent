@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>MedsGuard: Zero-Trust Medication Assistant</title>
   <!-- SEO & Fonts -->
-  <meta name="description" content="Production-grade, zero-ambient-authority concierge medical assistant for logging medications securely.">
+  <meta name="description" content="Zero-ambient-authority concierge medical assistant for logging medications securely.">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
@@ -37,7 +37,7 @@
         </div>
 
         <div class="card glass-panel" id="logs-panel">
-          <h2>Cryptographic Intake Ledger</h2>
+          <h2>HMAC-Signed Intake Log</h2>
           <div class="logs-list" id="logs-list">
             <div class="loading">Loading cryptographic logs...</div>
           </div>
@@ -71,7 +71,7 @@
             <div class="timeline-step" id="step-Skill Trigger">
               <div class="step-indicator"></div>
               <div class="step-content">
-                <h3>2. Skill Trigger / DAG Parsing</h3>
+                <h3>2. Skill Trigger / Pipeline Parsing</h3>
                 <p>Waiting...</p>
               </div>
             </div>
@@ -89,10 +89,10 @@
                 <p>Waiting...</p>
               </div>
             </div>
-            <div class="timeline-step" id="step-A2UI Mapping">
+            <div class="timeline-step" id="step-A2UIMapping">
               <div class="step-indicator"></div>
               <div class="step-content">
-                <h3>5. A2UI Response Mapping</h3>
+                <h3>5. Custom Card Response Mapping</h3>
                 <p>Waiting...</p>
               </div>
             </div>
@@ -101,7 +101,10 @@
 
         <!-- Output display -->
         <div class="card glass-panel output-panel" id="output-panel">
-          <h2>Output Panel (A2UI Card)</h2>
+          <div class="panel-header">
+            <div class="header-indicator"></div>
+            <h2>Output Panel (Custom Card)</h2>
+          </div>
           <div id="output-display" class="output-display-area">
             <div class="output-placeholder">No action executed yet. Enter a command in the console above to run the agentic pipeline.</div>
           </div>
@@ -110,7 +113,7 @@
     </main>
 
     <footer class="app-footer">
-      <p>Secure Medical Agent Harness • Powered by Model Context Protocol & A2UI v0.9</p>
+      <p>Secure Medical Agent Harness • Powered by Model Context Protocol</p>
     </footer>
   </div>
 

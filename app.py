@@ -107,7 +107,7 @@ class MCPStdioClient:
                     
                     self.req_id += 1
                     expected_id = self.req_id
-                    # Note: For timed-out writes, the DAG's duplicate-check guard acts as the retry-safety net.
+                    # Note: For timed-out writes, the DB's unique constraint acts as the retry-safety net.
                     self._send({
                         "jsonrpc": "2.0",
                         "method": "tools/call",
@@ -194,6 +194,8 @@ class LogRequest(BaseModel):
     statement: str
     confirmation_token: Optional[str] = None
 
+
+
 @app.get("/api/schedule")
 def get_schedule(session: dict = Depends(verify_session)):
     """Retrieves active medication schedules."""
@@ -239,8 +241,8 @@ def get_logs(session: dict = Depends(verify_session)):
 @app.post("/api/log")
 def log_medication(req: LogRequest, session: dict = Depends(verify_session)):
     """
-    Coordinates the 4-step secure agent pipeline:
-    [Ingestion] -> [Skill Trigger / DAG Parsing] -> [Policy Screen Gate] -> [MCP Database Transaction] -> [A2UI Mapping]
+    Coordinates the agent pipeline:
+    [Ingestion] -> [Parse] -> [Resolve Slot] -> [Policy Screen] -> [HITL Confirm] -> [MCP Write] -> [Card Map]
     """
     trajectory = []
     
@@ -315,9 +317,9 @@ def log_medication(req: LogRequest, session: dict = Depends(verify_session)):
             raise HTTPException(status_code=500, detail=f"Internal error: {str(e)}")
             
     else:
-        # Step 2: Skill Trigger / DAG Parsing
-        trajectory.append({"step": "Skill Trigger", "status": "running", "details": "Invoking medication-tracker skill DAG companion."})
-        dag = process_log.LogProcessDAG()
+        # Step 2: Skill Trigger / Pipeline Parsing
+        trajectory.append({"step": "Skill Trigger", "status": "running", "details": "Invoking medication-tracker skill pipeline companion."})
+        dag = process_log.LogProcessPipeline()
         try:
             tool_call_payload = dag.run(req.statement)
             
@@ -341,7 +343,7 @@ def log_medication(req: LogRequest, session: dict = Depends(verify_session)):
                 "status": "completed",
                 "details": f"Statement parsed: medication={tool_call_payload['params']['arguments']['medication']}, status={tool_call_payload['params']['arguments']['status']}"
             })
-        except process_log.DAGError as de:
+        except process_log.PipelineError as de:
             trajectory[-1].update({"status": "failed", "details": de.message})
             return {
                 "status": "error",
@@ -354,7 +356,7 @@ def log_medication(req: LogRequest, session: dict = Depends(verify_session)):
             return {
                 "status": "error",
                 "error_type": "internal_error",
-                "message": f"DAG internal failure: {str(e)}",
+                "message": f"Pipeline internal failure: {str(e)}",
                 "trajectory": trajectory
             }
             
@@ -413,6 +415,7 @@ def log_medication(req: LogRequest, session: dict = Depends(verify_session)):
             }
 
     # Step 4: MCP Database Transaction Execution
+    is_duplicate = False
     trajectory.append({"step": "MCP Execution", "status": "running", "details": "Acquiring sqlite connection under IMMEDIATE write lock."})
     try:
         mcp_res = mcp_client.call_tool(tool_name, cleansed_args)
@@ -434,8 +437,13 @@ def log_medication(req: LogRequest, session: dict = Depends(verify_session)):
             try:
                 cursor = conn.cursor()
                 cursor.execute(
-                    "SELECT id, status, timestamp, integrity_hash FROM intake_logs WHERE med_name = ? ORDER BY id DESC LIMIT 1",
-                    (cleansed_args.get("medication"),)
+                    "SELECT id, status, timestamp, integrity_hash, scheduled_slot, slot_date FROM intake_logs WHERE med_name = ? AND status = ? AND scheduled_slot = ? AND slot_date = ? ORDER BY id DESC LIMIT 1",
+                    (
+                        cleansed_args.get("medication"),
+                        cleansed_args.get("status"),
+                        cleansed_args.get("scheduled_slot"),
+                        cleansed_args.get("slot_date")
+                    )
                 )
                 row = cursor.fetchone()
             finally:
@@ -447,13 +455,16 @@ def log_medication(req: LogRequest, session: dict = Depends(verify_session)):
                     "medication": cleansed_args.get("medication"),
                     "status": row[1],
                     "timestamp": row[2],
-                    "integrity_hash": row[3]
+                    "integrity_hash": row[3],
+                    "scheduled_slot": row[4],
+                    "slot_date": row[5]
                 }
                 # Rewrite mcp_res to mock a successful insertion for the intercept_response pipeline
+                is_duplicate = True
                 mcp_res = {
                     "jsonrpc": "2.0",
                     "result": {
-                        "content": [{"type": "text", "text": json.dumps({"status": "success", "record": record})}]
+                        "content": [{"type": "text", "text": json.dumps({"status": "already_logged", "duplicate": True, "record": record})}]
                     }
                 }
             else:
@@ -478,23 +489,24 @@ def log_medication(req: LogRequest, session: dict = Depends(verify_session)):
         "details": "Log entry committed to SQLite ledger securely (duplicate recovered if retry)."
     })
 
-    # Step 5: Output Validation & A2UI Response Mapping
-    trajectory.append({"step": "A2UI Mapping", "status": "running", "details": "Evaluating layout transformations for high-stakes actions."})
+    # Step 5: Output Validation & Custom Card Mapping
+    trajectory.append({"step": "Card Map", "status": "running", "details": "Evaluating layout transformations for high-stakes actions."})
     final_response = policy_server.intercept_response(tool_name, cleansed_args, mcp_res)
     
-    # Check if mapped to A2UI layout
+    # Check if mapped to custom layout
     content = final_response["result"]["content"][0]
-    is_a2ui = content.get("type") == "a2ui_layout"
+    is_custom_card = content.get("type") == "custom_card_schema"
     
     trajectory[-1].update({
         "status": "completed",
-        "details": "A2UI card mapping completed." if is_a2ui else "Standard textual response mapping bypassed."
+        "details": "Custom card mapping completed." if is_custom_card else "Standard textual response mapping bypassed."
     })
-
+        
     return {
-        "status": "success",
+        "status": "already_logged" if is_duplicate else "success",
+        "duplicate": is_duplicate,
         "trajectory": trajectory,
-        "is_a2ui": is_a2ui,
+        "is_custom_card": is_custom_card,
         "response": content
     }
 
@@ -507,4 +519,4 @@ if __name__ == "__main__":
     import uvicorn
     # Cloud Run defaults to PORT environment variable, fallback to 8080
     port = int(os.environ.get("PORT", 8080))
-    uvicorn.run("app:app", host="0.0.0.0", port=port, reload=True)
+    uvicorn.run("app:app", host="0.0.0.0", port=port, reload=False)

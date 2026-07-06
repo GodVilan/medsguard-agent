@@ -5,6 +5,11 @@
 
 # Databases
 *.db
+*.sqlite
+*.sqlite3
+
+# Scratch directory for experiments
+scratch/
 
 # Python caches and Virtualenvs
 __pycache__/

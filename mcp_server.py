@@ -38,9 +38,22 @@ def init_db():
                 med_name TEXT NOT NULL,
                 status TEXT NOT NULL,
                 timestamp TEXT NOT NULL,
-                integrity_hash TEXT NOT NULL
+                integrity_hash TEXT NOT NULL,
+                scheduled_slot TEXT,
+                slot_date TEXT
             )
         """)
+        
+        # Ensure new columns exist for older DB files
+        try:
+            cursor.execute("ALTER TABLE intake_logs ADD COLUMN scheduled_slot TEXT")
+        except sqlite3.OperationalError:
+            pass
+            
+        try:
+            cursor.execute("ALTER TABLE intake_logs ADD COLUMN slot_date TEXT")
+        except sqlite3.OperationalError:
+            pass
         
         # Create used_tokens table for single-use HITL confirmation tokens
         cursor.execute("""
@@ -134,9 +147,17 @@ def handle_tools_list(req_id):
                             "status": {
                                 "type": "string",
                                 "description": "Adherence status (e.g., 'taken', 'missed', 'skipped')"
+                            },
+                            "scheduled_slot": {
+                                "type": "string",
+                                "description": "The resolved schedule time slot (e.g., '08:00')"
+                            },
+                            "slot_date": {
+                                "type": "string",
+                                "description": "The resolved calendar date for the slot (e.g., '2026-07-04')"
                             }
                         },
-                        "required": ["medication", "status"]
+                        "required": ["medication", "status", "scheduled_slot", "slot_date"]
                     }
                 }
             ]
@@ -203,18 +224,21 @@ def handle_tools_call(req_id, params):
             }
             
     elif tool_name == "log_medication_intake":
-        if not isinstance(arguments, dict) or "medication" not in arguments or "status" not in arguments:
+        required_keys = ["medication", "status", "scheduled_slot", "slot_date"]
+        if not isinstance(arguments, dict) or not all(k in arguments for k in required_keys):
             return {
                 "jsonrpc": "2.0",
                 "error": {
                     "code": -32602,
-                    "message": "Invalid params: 'medication' and 'status' arguments are required."
+                    "message": "Invalid params: 'medication', 'status', 'scheduled_slot', and 'slot_date' arguments are required."
                 },
                 "id": req_id
             }
         
         medication = arguments["medication"]
         status = arguments["status"]
+        scheduled_slot = arguments["scheduled_slot"]
+        slot_date = arguments["slot_date"]
         
         if not isinstance(medication, str) or not isinstance(status, str) or not medication.strip() or not status.strip():
             return {
@@ -236,33 +260,26 @@ def handle_tools_call(req_id, params):
                 conn.execute("BEGIN IMMEDIATE TRANSACTION")
                 cursor = conn.cursor()
                 
-                # Internal double-check to prevent double logging due to concurrent requests (10 min threshold)
+                # Internal double-check to prevent double logging (block exact matches on structural key)
                 cursor.execute(
-                    "SELECT timestamp FROM intake_logs WHERE med_name = ? ORDER BY id DESC LIMIT 1",
-                    (medication,)
+                    "SELECT status FROM intake_logs WHERE med_name = ? AND scheduled_slot = ? AND slot_date = ? ORDER BY id DESC LIMIT 1",
+                    (medication, scheduled_slot, slot_date)
                 )
                 row = cursor.fetchone()
-                if row:
-                    try:
-                        last_time = datetime.datetime.fromisoformat(row[0])
-                        now_time = datetime.datetime.fromisoformat(timestamp)
-                        time_delta = (now_time - last_time).total_seconds() / 60.0
-                        if time_delta < 10.0:  # 10 minutes threshold window
-                            conn.rollback()
-                            return {
-                                "jsonrpc": "2.0",
-                                "error": {
-                                    "code": -32602,
-                                    "message": f"Duplicate intake log detected. '{medication}' was already logged {time_delta:.1f} minutes ago."
-                                },
-                                "id": req_id
-                            }
-                    except ValueError:
-                        pass
+                if row and row[0] == status:
+                    conn.rollback()
+                    return {
+                        "jsonrpc": "2.0",
+                        "error": {
+                            "code": -32602,
+                            "message": f"Duplicate intake log detected. '{medication}' was already logged as '{status}' for {slot_date} {scheduled_slot}."
+                        },
+                        "id": req_id
+                    }
                 
                 cursor.execute(
-                    "INSERT INTO intake_logs (med_name, status, timestamp, integrity_hash) VALUES (?, ?, ?, ?)",
-                    (medication, status, timestamp, integrity_hash)
+                    "INSERT INTO intake_logs (med_name, status, timestamp, integrity_hash, scheduled_slot, slot_date) VALUES (?, ?, ?, ?, ?, ?)",
+                    (medication, status, timestamp, integrity_hash, scheduled_slot, slot_date)
                 )
                 log_id = cursor.lastrowid
                 conn.commit()
@@ -279,7 +296,9 @@ def handle_tools_call(req_id, params):
                     "medication": medication,
                     "status": status,
                     "timestamp": timestamp,
-                    "integrity_hash": integrity_hash
+                    "integrity_hash": integrity_hash,
+                    "scheduled_slot": scheduled_slot,
+                    "slot_date": slot_date
                 }
             }
             

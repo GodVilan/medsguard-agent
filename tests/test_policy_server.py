@@ -140,7 +140,7 @@ class TestPolicyServer(unittest.TestCase):
             
             res = mcp_server.handle_tools_call(999, {
                 "name": "log_medication_intake",
-                "arguments": {"medication": malicious_med, "status": "taken"}
+                "arguments": {"medication": malicious_med, "status": "taken", "scheduled_slot": "08:00", "slot_date": "2026-07-05"}
             })
             
             self.assertNotIn("error", res)
@@ -164,7 +164,7 @@ class TestPolicyServer(unittest.TestCase):
             if os.path.exists(temp_db_path):
                 os.remove(temp_db_path)
 
-    def test_a2ui_mapping_taken(self):
+    def test_custom_card_mapping_taken(self):
         """Verifies that high-stakes status='taken' maps to declarative A2UI Card response."""
         arguments = {
             "medication": "Metformin",
@@ -200,8 +200,8 @@ class TestPolicyServer(unittest.TestCase):
         )
         
         self.assertEqual(intercepted["id"], 101)
-        self.assertEqual(intercepted["result"]["content"][0]["type"], "a2ui_layout")
-        self.assertEqual(intercepted["result"]["content"][0]["a2ui_version"], "0.9")
+        self.assertEqual(intercepted["result"]["content"][0]["type"], "custom_card_schema")
+        self.assertNotIn("a2ui_version", intercepted["result"]["content"][0])
         
         layout = intercepted["result"]["content"][0]["layout"]
         self.assertEqual(layout["component"], "Card")
@@ -222,7 +222,7 @@ class TestPolicyServer(unittest.TestCase):
         self.assertEqual(children[3]["component"], "Signature")
         self.assertEqual(children[3]["properties"]["value"], "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855")
 
-    def test_a2ui_mapping_not_taken(self):
+    def test_custom_card_mapping_not_taken(self):
         """Verifies that non-high-stakes logs (status='skipped') do NOT trigger A2UI Mapping."""
         arguments = {
             "medication": "Metformin",
@@ -304,7 +304,7 @@ class TestSemanticGateReferee(unittest.TestCase):
         # Assert the LLM was absolutely never called (provenance bypass worked)
         self.mock_client.models.generate_content.assert_not_called()
 
-    def test_structured_record_non_a2ui_referee_never_called(self):
+    def test_structured_record_non_custom_card_referee_never_called(self):
         """status='skipped' returns the raw record (no A2UI map) and must STILL bypass the referee."""
         arguments = {"medication": "Metformin", "status": "skipped"}
         mock_response = {"jsonrpc":"2.0","result":{"content":[

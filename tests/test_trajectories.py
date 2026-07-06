@@ -26,7 +26,7 @@ class AgentRuntime:
         
         # 2. Skill Trigger (routing exclusively via medication-tracker companion script)
         self.trajectory.append("Skill Trigger")
-        dag = process_log.LogProcessDAG()
+        dag = process_log.LogProcessPipeline()
         
         try:
             tool_call_payload = dag.run(user_input)
@@ -181,7 +181,7 @@ class TestTrajectories(unittest.TestCase):
         
         # Assert A2UI Card structure was mapped correctly
         response = result["response"]
-        self.assertEqual(response["result"]["content"][0]["type"], "a2ui_layout")
+        self.assertEqual(response["result"]["content"][0]["type"], "custom_card_schema")
         layout = response["result"]["content"][0]["layout"]
         self.assertEqual(layout["component"], "Card")
 

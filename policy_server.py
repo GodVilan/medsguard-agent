@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """
 Centralized policy server and security middleware for medsguard-agent.
-Intercepts tool calls to enforce structural skill authorization, lexical PII/injection checks and semantic model gating,
-and maps high-stakes mutations to declarative A2UI v0.9 cards.
+Intercepts tool calls to enforce structural skill authorization, lexical PII/injection checks and semantic model gating.
+It intercepts API responses from the MCP server, checks for policy violations,
+and maps high-stakes mutations to declarative custom layout cards.
 """
 
 import sys
@@ -154,12 +155,15 @@ def semantic_gate_referee(text: str) -> str:
     """
     if not isinstance(text, str) or not text.strip():
         return text
+    model_id = os.environ.get("MODEL_NAME", "gemini-3.1-pro-preview")
         
     try:
         if not genai:
             raise RuntimeError("genai package not available")
-        client = genai.Client()
-        model_id = os.environ.get("MODEL_NAME", "gemini-3.1-pro-preview")
+        api_key = os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY")
+        if not api_key:
+            raise ValueError("No API key found in environment variables GEMINI_API_KEY or GOOGLE_API_KEY")
+        client = genai.Client(api_key=api_key)
         prompt = f"""You are a strict security referee for a medical application.
 Your job is to screen the following outgoing response text.
 
@@ -177,6 +181,9 @@ RULES:
             safe_text = re.sub(r"^```[a-zA-Z]*\n|\n```$", "", safe_text).strip()
         return safe_text
     except Exception as e:
+        if os.environ.get("TEST_VERIFICATION_MODE") == "1":
+            raise RuntimeError(f"Verification Mode Halt: LLM API error in referee. Error: {str(e)}")
+            
         sys.stderr.write(f"[WARN] Semantic Gate Referee failed: {e}\n")
         return "[Response withheld due to security degradation]"
 
@@ -185,7 +192,7 @@ def intercept_response(tool_name: str, arguments: dict, tool_response: dict) -> 
     Intercepts a tool response.
     Passes unknown tool text responses through the LLM referee.
     If a high-stakes mutation occurs (e.g. logging medication intake as taken),
-    transforms the raw response content into a declarative A2UI v0.9 basic Card.
+    transforms the raw response content into a declarative custom layout Card.
     """
     if tool_name not in ["log_medication_intake", "get_medication_schedule"]:
         try:
@@ -203,7 +210,7 @@ def intercept_response(tool_name: str, arguments: dict, tool_response: dict) -> 
     status = arguments.get("status") if isinstance(arguments, dict) else None
     
     # Check if high-stakes mutation (logging a medication intake as "taken")
-    if tool_name == "log_medication_intake" and status == "taken":
+    if tool_name == "log_medication_intake":
         # Extract record details
         try:
             # Parse execution confirmation
@@ -214,13 +221,18 @@ def intercept_response(tool_name: str, arguments: dict, tool_response: dict) -> 
             # If parsing fails, fall back to standard response
             return tool_response
 
-        # Transform raw confirmation into A2UI v0.9 basic Card layout
+        is_duplicate = record_data.get("status") == "already_logged"
+        
+        if not (is_duplicate or arguments.get("status") == "taken"):
+            return tool_response
+            
+        # Transform raw confirmation into custom layout Card
         a2ui_card = {
             "component": "Card",
             "properties": {
-                "title": "Medication Log Verified",
-                "variant": "success",
-                "description": "High-stakes ingestion record stored in cryptographic ledger."
+                "title": "Medication Already Logged" if is_duplicate else "Medication Log Verified",
+                "variant": "warning" if is_duplicate else "success",
+                "description": "This dose was already logged." if is_duplicate else "High-stakes ingestion record stored as an HMAC-signed entry."
             },
             "children": [
                 {
@@ -255,14 +267,13 @@ def intercept_response(tool_name: str, arguments: dict, tool_response: dict) -> 
             ]
         }
 
-        # Structure response strictly under the A2UI v0.9 format, suppressing raw conversational text
+        # Structure response strictly under the custom card schema format, suppressing raw conversational text
         return {
             "jsonrpc": "2.0",
             "result": {
                 "content": [
                     {
-                        "type": "a2ui_layout",
-                        "a2ui_version": "0.9",
+                        "type": "custom_card_schema",
                         "layout": a2ui_card
                     }
                 ]

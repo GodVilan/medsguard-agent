@@ -1,114 +1,84 @@
-# MedsGuard Agent
-**Safe, secure, and deterministic medication-adherence logging via natural language.**
+# An LLM-driven medication-logging agent with a deterministic safety spine.
 
-## Problem & Why an Agentically-Engineered App
-Patients often want to log their medications using quick, underspecified natural language like "I took my pill" or "I skipped my morning dose." Traditional form-based UIs are rigid, but raw LLMs are dangerous in medical contexts—they might hallucinate a medication name, accept ambiguous statements without clarification, or cross boundaries to offer medical advice.
-
-An agentically-engineered, deterministic app is required to translate ambiguous language into deterministic writes, but it must be heavily constrained. MedsGuard uses a strict pipeline to parse intent and ask clarification questions, a Policy Server to referee safety, and an MCP server to parameterize the database writes, ensuring that a natural language interface doesn't compromise medical data integrity.
+## Problem & Value
+Medication adherence logging inherently risks critical safety failures if a language model is granted unconstrained write access to health records. This agent tackles the Concierge track, proving that an LLM can parse natural language medication inputs while guaranteeing that a compromised model must not be able to write an off-schedule drug to the database.
 
 ## Architecture
-
-The system coordinates a 4-step secure deterministic pipeline:
+The pipeline strictly enforces boundaries between probabilistic generation and deterministic execution. The LLM is load-bearing at exactly two edges: intent parsing and clarification screening. Everything between is deterministic Python.
 
 ```mermaid
 flowchart TD
-    A[A2UI / User Client] -->|Natural Language| B[App.py Ingestion]
-    
-    subgraph "1. Parsing & Intent"
-    B --> C[LogProcessPipeline]
-    C -->|Extracts Args| D[LLM parser]
-    D --> C
+    subgraph Request 1: Parse
+        A[Ingestion] --> B[Parse: LLM, structured nulls]
+        B --> C[Resolve Slot: Deterministic]
+        C -->|If Clarification| D[Semantic Gate Referee: LLM]
+        D --> D2[Return screened clarification to user]
+        C -->|If Success| E[Policy Screen]
+        E --> F[Return Signed Confirm Token]
     end
     
-    subgraph "2. Policy & Authorization"
-    C --> E[Policy Server]
-    E -->|Structural Gate| F{Role & Action Allowed?}
-    E -->|Semantic Referee| G{Medical Advice?}
+    subgraph Request 2: Confirm
+        G[Confirm Turn: Ingestion] --> H[Token Verification]
+        H --> I[Policy Screen]
+        I --> J[MCP Write: SQLite, BEGIN IMMEDIATE dedup]
+        J --> K[Card Map]
     end
-    
-    subgraph "3. Execution (MCP)"
-    F -->|Approved| H[MCP Server]
-    H -->|Parameterized SQL| I[(medsguard.db)]
-    I -->|Integrity Hash| I
-    end
-    
-    F -->|HITL Confirm| J[Signed JTI Token generated]
-    J -.->|Token via Client| B
-    B -->|Bypass Pipeline| K[Verify Token & JTI]
-    K --> E
 ```
 
-**Features:**
-- **Intent Parsing (Implemented):** Translates raw statements to expected parameters deterministically.
-- **MCP Tool Execution (Implemented):** Uses standard MCP protocol (`log_medication_intake`, `get_medication_schedule`) locally over stdio.
-- **Policy Server (Implemented):** Enforces a structural gate (RBAC/arguments) and a semantic referee (rejects medical advice).
-- **HITL Confirm-Before-Write (Implemented):** High-stakes writes generate a cryptographically signed token asking the user for confirmation.
-- **Single-Use JTI Replay Protection (Implemented):** Confirmed tokens are recorded in SQLite to prevent replay attacks.
-- **Integrity Hash (Implemented):** Single-row HMAC checksum stored in the row it protects (detects casual edits, not a tamper-evident ledger; chaining is Roadmap).
+**Provable Property:** A compromised model cannot write an off-schedule drug, because the write path is gated by a signed token whose arguments the model never controls on the confirm turn.
 
-## Course Concept Coverage
+## Security Features
+- **Per-request HMAC session identity:** The HMAC signature proves the token is unforged (authenticity), while the downstream policy gate checks the verified role against policies.yaml (authorization).
+- **HITL confirm-before-write:** Gated by a single-use JWT with a unique JTI, 300s TTL, and subject binding to guarantee the exact intended action is explicitly verified by a human before database insertion. On the confirm turn, the write executes strictly from the token's signed arguments, not from any re-submitted user text.
+- **Semantic referee screening:** The one model-generated free-text path (clarification questions) is rigorously screened by a fail-closed LLM referee to prevent accidental medical advice or dosage guidance.
+- **Deterministic dedup on the 4-part key:** The SQLite write path uses `BEGIN IMMEDIATE` and relies on a strictly deterministic 4-part key to prevent any duplicate dose logging.
+- **Parser emits structured nulls:** Untrusted, free-form text input is forced into structured nulls `{medication, status}`, ensuring raw user input never reaches user-facing text payloads.
 
-| Concept | Status | Notes |
-|---------|--------|-------|
-| Linear Parsing Pipeline | Implemented | Uses a multi-step deterministic pipeline for duplicate checking, clarification, and validation. |
-| MCP Server | Implemented | DB operations exposed strictly over MCP stdio transport, fully implemented in the tree. |
-| Security Features | Implemented | Parameterized SQL, single-use JTI, identity validation, structural/semantic gating. |
-| Agent Skills | Implemented | `medication-tracker` skill handles core workflow. |
-| Agent Loop | Roadmap | True autonomous looping behavior with decoupled state is not implemented (currently linear). |
-| Deployability | Roadmap | Dockerfile present, but Cloud Run/Cloud SQL deployment pending. |
-| Tamper-Evident Ledger | Roadmap | Single-row HMAC implemented; cryptographic chaining is on the roadmap. |
-
-## Security Model
-MedsGuard operates with reduced ambient authority:
-- **Fail-Closed Posture:** The app refuses to start if `SESSION_SECRET` or `MEDSGUARD_HMAC_SECRET` are absent. Roles are verified strictly (fail-closed).
-- **Parameterized SQL:** The MCP server strictly parameterizes all database queries. The regex/injection filtering is secondary defense; parameterization prevents SQLi.
-- **Single-Use JTI:** Replay attacks on Human-in-the-Loop confirmation tokens are prevented by an atomic, unique `used_tokens` database claim.
-- **Semantic Referee:** The Policy Server acts as an independent check on the LLM's clarification questions to ensure no medical advice is offered.
-
-## Local Setup
-**Requirements:** Python 3.13+
+## Setup & Run
+This project requires Python 3.13. 
 
 1. Install dependencies:
-   ```bash
-   pip install -r requirements.txt
-   ```
-2. Create an untracked `.env.local` file at the repository root and define the required variables (the app will fail-closed if missing):
-   ```bash
-   export GEMINI_API_KEY="<your-gemini-key>"
-   export SESSION_SECRET="<your-session-secret>"
-   export MEDSGUARD_HMAC_SECRET="<your-hmac-secret>"
-   ```
-3. Source the environment and start the app (ensuring the model is pinned to `gemini-3.1-pro-preview`):
-   ```bash
-   source .env.local
-   python app.py
-   ```
+```bash
+pip install -r requirements.txt
+```
 
-## MCP Server
-The database interactions are strictly separated into a Model Context Protocol (MCP) server. `app.py` consumes this server natively using the `MCPStdioClient` over standard I/O (stdio) transport. This guarantees the web tier cannot directly access the DB file without going through the MCP interface contracts.
+2. Create an untracked `.env.local` file containing the three strictly required environment variables. Generate your own fixed secrets (e.g. `openssl rand -hex 16`) and never commit them. These must have **FIXED** values across runs. If these are unset, the system will fail-closed. *Warning: Random per-invocation values will cause a server/token secret mismatch, resulting in 401 Unauthorized errors.*
+```env
+SESSION_SECRET=<generated_session_secret>
+MEDSGUARD_HMAC_SECRET=<generated_hmac_secret>
+GEMINI_API_KEY=<your-gemini-key>
+```
 
-## Deployment
-*Status: Roadmap (Targeting Cloud Run / Cloud SQL)*
-- **Dockerfile:** A basic Dockerfile is included.
-- **Target Architecture:** App and MCP Server running on Google Cloud Run, communicating with a managed Cloud SQL PostgreSQL database (replacing SQLite).
-- **Secret Management:** Secrets (`SESSION_SECRET`, `MEDSGUARD_HMAC_SECRET`) will be mounted via Google Secret Manager.
+3. Ensure you source your environment before running (the model string is pinned to `gemini-3.1-pro-preview` internally):
+```bash
+set -a; source .env.local; set +a;
+python app.py
+```
+The server will run on port `8080` (not 8000).
 
-## Testing & Evaluation
-The project includes a robust golden set of evaluations and BDD tests.
-- Run the full test suite via:
-  ```bash
-  python -m unittest discover -s tests
-  ```
-- **Evaluations:** Contains trajectory validations (`test_trajectories.py`) to verify the step-by-step pipeline and policy execution over a golden set of inputs.
-- **Unit Tests:** Covers the Policy Server, MCP client/server boundaries, and security constraints.
+4. **Auth flow for the UI:** To interact with the web UI at `http://localhost:8080`, mint an auth token using the included script:
+```bash
+python mint_token.py
+```
+This prints a bare token. In your browser's developer console for the running application, run:
+```javascript
+localStorage.setItem('auth_token', '<token>')
+```
+Then reload the page.
 
-## Limitations & Roadmap
-- **Deployment:** Move from local SQLite to Cloud SQL.
-- **A2UI:** A polished Frontend/A2UI is pending.
-- **Authentication:** Integrate a real IdP (e.g., Firebase Auth) instead of issuing mock test tokens.
-- **Cryptographic Chaining:** Evolve the row-based integrity hash into a fully chained ledger.
+*Note: This runs locally on SQLite with a stdio MCP subprocess. It is NOT deployed to a live endpoint. Deployment operations (Cloud SQL/transport) are explicitly out of scope for this submission, and the included Dockerfile is merely future-work scaffolding.*
 
-## License
-MIT License. 
+## Testing/Eval
+To run the full evaluation harness (which makes ~78 live Pro calls), source your environment and execute:
+```bash
+python test_harness.py
+```
+This hits the live-key real pipeline and rigorously verifies the golden dataset, `pass^k` consistency, LLM-judge adversarial screening on the clarification path, and strict injection-to-DB bounds. For a lighter verification of the critical set, run `python test_live.py` instead.
 
-*Disclaimer: This project is for educational purposes only. It is not intended to provide medical advice, diagnosis, or treatment. Always consult with a qualified healthcare provider for medical decisions.*
+If running locally and facing Gemini rate limits, you can set `TEST_VERIFICATION_MODE=1` to immediately halt the test suite on API-quota errors instead of letting it gracefully degrade.
+
+## Known Limitations
+- The stateless `/api/log` endpoint doesn't carry clarification context across turns (a follow-up answer must restate the med entirely).
+- The confirm-token TTL (300s) may be too tight for real users who get distracted before hitting "Confirm Action".
+- The system operates strictly within a single-user local scope.
+- Server-local timezone logic stands in for patient-local time.

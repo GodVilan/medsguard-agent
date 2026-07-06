@@ -5,11 +5,23 @@ document.addEventListener('DOMContentLoaded', () => {
   const statementInput = document.getElementById('statement-input');
   const outputDisplay = document.getElementById('output-display');
   const timelineSteps = document.querySelectorAll('.timeline-step');
+  
+  let authToken = localStorage.getItem('auth_token') || null;
+
+  async function initAuth() {
+    if (!authToken) {
+      console.warn("No auth token found. Run python mint_token.py and set localStorage.setItem('auth_token', '<token>') to use the UI.");
+    }
+  }
+
+  function getAuthHeaders() {
+    return authToken ? { 'Authorization': `Bearer ${authToken}` } : {};
+  }
 
   // Load Active Schedules
   async function loadSchedule() {
     try {
-      const response = await fetch('/api/schedule');
+      const response = await fetch('/api/schedule', { headers: getAuthHeaders() });
       if (!response.ok) throw new Error('Failed to load schedule');
       const data = await response.json();
       
@@ -27,10 +39,10 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   }
 
-  // Load Cryptographic Logs Ledger
+  // Load HMAC-Signed Logs
   async function loadLogs() {
     try {
-      const response = await fetch('/api/logs');
+      const response = await fetch('/api/logs', { headers: getAuthHeaders() });
       if (!response.ok) throw new Error('Failed to load logs');
       const data = await response.json();
       
@@ -78,7 +90,7 @@ document.addEventListener('DOMContentLoaded', () => {
       stepNode.querySelector('p').textContent = stepInfo.details || 'Processing...';
       
       // Artificial delay to let user see each stage lighting up in the UI (micro-animations)
-      await new sleep(600);
+      await sleep(600);
 
       // Finish step
       if (stepInfo.status === 'completed') {
@@ -91,8 +103,9 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   }
 
-  // Render A2UI v0.9 Component Card
-  function renderA2UI(layout) {
+  // Render Custom Component Card
+  // Note: a2ui-* CSS classes are preserved as cosmetic-internal to avoid breaking index.css selectors.
+  function renderCustomCard(layout) {
     if (layout.component !== 'Card') {
       outputDisplay.innerHTML = `<div class="output-placeholder">Unknown UI Component: ${escapeHTML(layout.component)}</div>`;
       return;
@@ -163,12 +176,32 @@ document.addEventListener('DOMContentLoaded', () => {
     `;
   }
 
+  function renderConfirmation(message, statement, token) {
+    outputDisplay.innerHTML = `
+      <div class="error-banner" style="border-left-color: var(--accent-blue); background-color: rgba(61, 133, 198, 0.1);">
+        <h3>
+          <span>ℹ️ Human Confirmation Required</span>
+        </h3>
+        <p>${escapeHTML(message)}</p>
+        <button id="confirm-hitl-btn" style="margin-top: 15px; padding: 10px 15px; background: var(--accent-blue); border: none; border-radius: 6px; color: white; cursor: pointer; font-family: inherit; font-weight: bold;">
+          Confirm Action
+        </button>
+      </div>
+    `;
+    document.getElementById('confirm-hitl-btn').addEventListener('click', () => {
+      submitLog(statement, token);
+    });
+  }
+
   // Handle Form Submission
-  consoleForm.addEventListener('submit', async (e) => {
+  consoleForm.addEventListener('submit', (e) => {
     e.preventDefault();
     const statement = statementInput.value.trim();
     if (!statement) return;
+    submitLog(statement);
+  });
 
+  async function submitLog(statement, confirmationToken = null) {
     resetTimeline();
     outputDisplay.innerHTML = '<div class="loading">Orchestrating agent...</div>';
     
@@ -177,10 +210,15 @@ document.addEventListener('DOMContentLoaded', () => {
     submitBtn.disabled = true;
 
     try {
+      const bodyPayload = { statement };
+      if (confirmationToken) {
+        bodyPayload.confirmation_token = confirmationToken;
+      }
+
       const response = await fetch('/api/log', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ statement })
+        headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+        body: JSON.stringify(bodyPayload)
       });
       
       if (!response.ok) throw new Error('API server returned error');
@@ -190,9 +228,9 @@ document.addEventListener('DOMContentLoaded', () => {
       await animatePipeline(data.trajectory, data.status, data.message);
 
       // Render output card or error message
-      if (data.status === 'success') {
-        if (data.is_a2ui) {
-          renderA2UI(data.response.layout);
+      if (data.status === 'success' || data.status === 'already_logged') {
+        if (data.is_custom_card) {
+          renderCustomCard(data.response.layout);
         } else {
           outputDisplay.innerHTML = `
             <div class="a2ui-card">
@@ -205,6 +243,8 @@ document.addEventListener('DOMContentLoaded', () => {
         }
         // Refresh views
         loadLogs();
+      } else if (data.status === 'confirmation_required') {
+        renderConfirmation(data.message, statement, data.confirmation_token);
       } else {
         renderError(data.status, data.message);
       }
@@ -213,7 +253,7 @@ document.addEventListener('DOMContentLoaded', () => {
     } finally {
       submitBtn.disabled = false;
     }
-  });
+  }
 
   // Setup click listeners for demo prompts
   document.querySelectorAll('.input-tips em').forEach(em => {
@@ -238,7 +278,9 @@ document.addEventListener('DOMContentLoaded', () => {
       .replace(/'/g, '&#039;');
   }
 
-  // Initial Load
-  loadSchedule();
-  loadLogs();
+  // Initialize auth and load data
+  initAuth().then(() => {
+    loadSchedule();
+    loadLogs();
+  });
 });
