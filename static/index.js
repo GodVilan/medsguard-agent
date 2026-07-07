@@ -193,6 +193,17 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
+  function renderClarification(question) {
+    outputDisplay.innerHTML = `
+      <div class="error-banner" style="border-left-color: var(--accent-orange); background-color: rgba(245, 166, 35, 0.1);">
+        <h3>
+          <span>🤔 Clarification Needed</span>
+        </h3>
+        <p>${escapeHTML(question)}</p>
+      </div>
+    `;
+  }
+
   // Handle Form Submission
   consoleForm.addEventListener('submit', (e) => {
     e.preventDefault();
@@ -245,6 +256,8 @@ document.addEventListener('DOMContentLoaded', () => {
         loadLogs();
       } else if (data.status === 'confirmation_required') {
         renderConfirmation(data.message, statement, data.confirmation_token);
+      } else if (data.status === 'clarification') {
+        renderClarification(data.question);
       } else {
         renderError(data.status, data.message);
       }
