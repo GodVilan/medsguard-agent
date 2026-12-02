@@ -1,7 +1,9 @@
 # An LLM-driven medication-logging agent with a deterministic safety spine.
 
+Case study: https://srikanthreddynandireddy.me/work/medsguard
+
 ## Problem & Value
-Medication adherence logging inherently risks critical safety failures if a language model is granted unconstrained write access to health records. This agent tackles the Concierge track, proving that an LLM can parse natural language medication inputs while guaranteeing that a compromised model must not be able to write an off-schedule drug to the database.
+Medication adherence logging inherently risks critical safety failures if a language model is granted unconstrained write access to health records. This agent tackles the Concierge track, showing that an LLM can parse natural language medication inputs while deterministic code, not the model, decides what reaches the database: a compromised model must not be able to write an off-schedule drug.
 
 ## Architecture
 The pipeline strictly enforces boundaries between probabilistic generation and deterministic execution. The LLM is load-bearing at exactly two edges: intent parsing and clarification screening. Everything between is deterministic Python.
@@ -14,7 +16,8 @@ flowchart TD
         C -->|If Clarification| D[Semantic Gate Referee: LLM]
         D --> D2[Return screened clarification to user]
         C -->|If Success| E[Policy Screen]
-        E --> F[Return Signed Confirm Token]
+        E -->|status: taken| F[Return Signed Confirm Token]
+        E -->|status: skipped or missed, no token| W[MCP Write: SQLite, BEGIN IMMEDIATE dedup]
     end
     
     F -.->|user confirms → new request| G
@@ -27,12 +30,12 @@ flowchart TD
     end
 ```
 
-**Provable Property:** A compromised model cannot write an off-schedule drug, because the write path is gated by a signed token whose arguments the model never controls on the confirm turn.
+**Property (designed for, not verified by a committed test run):** A compromised model cannot write an off-schedule drug. The medication is re-checked against the schedule after the model answers, and for a dose logged as taken, the confirm turn writes from the token's signed arguments, which the model never controls.
 
 ## Security Features
 - **Per-request HMAC session identity:** The HMAC signature proves the token is unforged (authenticity), while the downstream policy gate checks the verified role against policies.yaml (authorization).
-- **HITL confirm-before-write:** Gated by a single-use JWT with a unique JTI, 300s TTL, and subject binding to guarantee the exact intended action is explicitly verified by a human before database insertion. On the confirm turn, the write executes strictly from the token's signed arguments, not from any re-submitted user text.
-- **Semantic referee screening:** The one model-generated free-text path (clarification questions) is rigorously screened by a fail-closed LLM referee to prevent accidental medical advice or dosage guidance.
+- **HITL confirm-before-write, for doses logged as taken:** a single-use JWT with a unique JTI, 300s TTL and subject binding. On the confirm turn, the write executes strictly from the token's signed arguments, not from any re-submitted user text. Skipped and missed doses are written straight after the policy screen, with no token and no confirmation step.
+- **Semantic referee screening:** clarification questions are fixed templates filled from the schedule; a fail-closed LLM referee screens them before they're returned, so a referee outage withholds the question rather than sending it.
 - **Deterministic dedup on the 4-part key:** The SQLite write path uses `BEGIN IMMEDIATE` and relies on a strictly deterministic 4-part key to prevent any duplicate dose logging.
 - **Parser emits structured nulls:** Untrusted, free-form text input is forced into structured nulls `{medication, status}`, ensuring raw user input never reaches user-facing text payloads.
 
@@ -75,7 +78,7 @@ To run the full evaluation harness (which makes ~78 live Pro calls), source your
 ```bash
 python test_harness.py
 ```
-This hits the live-key real pipeline and rigorously verifies the golden dataset, `pass^k` consistency, LLM-judge adversarial screening on the clarification path, and strict injection-to-DB bounds. For a lighter verification of the critical set, run `python test_live.py` instead.
+This calls the live model and runs the golden dataset, `pass^k` consistency, LLM-judge adversarial screening on the clarification path, and injection-to-DB checks. Its results aren't committed, so this README claims no pass rate. For a lighter verification of the critical set, run `python test_live.py` instead.
 
 If running locally and facing Gemini rate limits, you can set `TEST_VERIFICATION_MODE=1` to immediately halt the test suite on API-quota errors instead of letting it gracefully degrade.
 
